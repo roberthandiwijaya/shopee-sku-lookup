@@ -36,7 +36,8 @@ async def test_ads_requires_existing_admin(logged_in_client, ads_dependencies, m
         assert (await guest.get("/ads")).headers["location"] == "/login"
         assert 'href="/ads"' not in (await guest.get("/linked-products")).text
     monkeypatch.setattr(settings, "catalog_export_admin_usernames", ["someone-else"])
-    assert (await logged_in_client.get("/ads?view=campaigns")).status_code == 403
+    for view in ("campaigns", "gms"):
+        assert (await logged_in_client.get(f"/ads?view={view}")).status_code == 403
     assert 'href="/ads"' not in (await logged_in_client.get("/")).text
     monkeypatch.setattr(settings, "catalog_export_admin_usernames", ["admin"])
     async with TestSession() as session:
@@ -61,6 +62,48 @@ async def test_shop_report_at_six_month_boundary(logged_in_client, ads_dependenc
         "/api/v2/ads/get_all_cpc_ads_daily_performance", "test-token", 1,
         params={"start_date": "09-06-2026", "end_date": "09-07-2026"},
     )
+
+
+@pytest.mark.parametrize("mode, status", [("ok", 200), ("not-found", 200), ("wrong-id", 502)])
+async def test_gms_report_with_current_stock(logged_in_client, ads_dependencies, seed_products, mode, status):
+    _, upstream = ads_dependencies
+    async with TestSession() as session:
+        products = (await session.scalars(select(Product).where(Product.item_id.in_([1001, 1002, 1003])))).all()
+        for product in products:
+            if product.item_id == 1001:
+                product.stock = 0
+            elif product.item_id == 1002:
+                product.stock = None
+            else:
+                product.shop_id = 2
+        await session.commit()
+    upstream.side_effect = [
+        {"error": "ads_error_product_gms_campaign_not_found"},
+    ] if mode == "not-found" else [
+        {"response": {"campaign_id": 123, "report": {"broad_order": 26, "broad_order_amount": 33}}},
+        {"response": {"campaign_id": 456 if mode == "wrong-id" else 123, "result_list": [
+            {"item_id": item_id, "report": {"expense": 52.25}} for item_id in (1001, 1002, 1003)
+        ], "total": 45, "has_next_page": True}},
+    ]
+    response = await logged_in_client.get("/ads?view=gms&offset=20&start=2026-12-03&end=2026-12-09")
+    assert response.status_code == status
+    dates = {"start_date": "03-12-2026", "end_date": "09-12-2026"}
+    assert upstream.await_args_list[0] == call(
+        "/api/v2/ads/get_gms_campaign_performance", "test-token", 1, method="POST", json=dates,
+    )
+    if mode == "not-found":
+        assert upstream.await_count == 1 and "Shopee tidak mengembalikan campaign GMS" in response.text
+    else:
+        assert upstream.await_args_list[1] == call(
+            "/api/v2/ads/get_gms_item_performance", "test-token", 1, method="POST",
+            json={**dates, "campaign_id": 123, "offset": 20, "limit": 20},
+        )
+    if mode == "ok":
+        for value in ("GMS #123", "Konversi dari iklan", "Produk terjual", ">26<", ">33<", "52.25",
+                      "SPREI Aurora", "0 pcs", "BEDCOVER Aurora", "Stok tidak tersedia", "Produk 1003",
+                      "view=gms&amp;start=2026-12-03&amp;end=2026-12-09&amp;offset=40"):
+            assert value in response.text
+        assert "Solo Product ZZ-9001" not in response.text
 
 
 @pytest.mark.parametrize("query", [

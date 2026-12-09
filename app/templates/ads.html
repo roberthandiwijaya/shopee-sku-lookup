@@ -1,15 +1,20 @@
 {% extends "base.html" %}
 {% block title %}Laporan Iklan Shopee{% endblock %}
 
-{% macro metrics_table(rows, caption, roas_key) %}
+{% macro metrics_table(rows, caption, roas_key, gms=false, products=none) %}
+{% set columns = [('impression', 'Impresi'), ('clicks', 'Klik'), ('expense', 'Biaya'),
+    ('broad_order', 'Konversi dari iklan' if gms else 'Konversi')] %}
+{% if gms %}{% set columns = columns + [('broad_order_amount', 'Produk terjual')] %}{% endif %}
+{% set columns = columns + [('broad_gmv', 'GMV'), (roas_key, 'ROAS')] %}
 {% if rows %}
 <div class="overflow-x-auto" tabindex="0" role="region" aria-label="{{ caption }}">
     <table class="w-full whitespace-nowrap text-sm">
         <caption class="p-3 text-left font-semibold">{{ caption }}</caption>
         <thead class="bg-stone-100 dark:bg-slate-800">
             <tr>
-                <th scope="col" class="p-3 text-left">Tanggal</th>
-                {% for label in ('Impresi', 'Klik', 'Biaya', 'Konversi', 'GMV', 'ROAS') %}
+                <th scope="col" class="p-3 text-left">{{ 'Produk' if products is not none else 'Periode' if gms else 'Tanggal' }}</th>
+                {% if products is not none %}<th scope="col" class="p-3 text-left">Stok terakhir</th>{% endif %}
+                {% for key, label in columns %}
                 <th scope="col" class="p-3 text-right">{{ label }}</th>
                 {% endfor %}
             </tr>
@@ -17,9 +22,18 @@
         <tbody class="divide-y divide-stone-200 dark:divide-slate-700">
             {% for row in rows %}
             <tr>
-                <th scope="row" class="p-3 text-left font-medium">{{ row.get('date') or '—' }}</th>
-                {% for key in ('impression', 'clicks', 'expense', 'broad_order', 'broad_gmv', roas_key) %}
-                <td class="p-3 text-right tabular-nums">{{ row[key] if row.get(key) is not none else '—' }}</td>
+                {% if products is not none %}
+                {% set product = products.get(row.item_id) %}
+                <th scope="row" class="p-3 text-left font-medium">{{ product.item_name ~ ' (#' ~ row.item_id ~ ')' if product else 'Produk ' ~ row.item_id }}</th>
+                <td class="p-3">{{ product.stock ~ ' pcs' if product and product.stock is not none else 'Stok tidak tersedia' }}
+                    {% if product and product.synced_at %}<small class="block">Sinkronisasi listing: {{ product.synced_at | wib }}</small>{% endif %}
+                </td>
+                {% else %}
+                <th scope="row" class="p-3 text-left font-medium">{{ 'Total periode' if gms else row.get('date') or '—' }}</th>
+                {% endif %}
+                {% set metrics = row.report if products is not none else row %}
+                {% for key, label in columns %}
+                <td class="p-3 text-right tabular-nums">{{ metrics[key] if metrics.get(key) is not none else '—' }}</td>
                 {% endfor %}
             </tr>
             {% endfor %}
@@ -39,6 +53,7 @@
         <select name="view" class="mt-1 block rounded border border-slate-400 bg-white p-2 dark:bg-slate-900">
             <option value="shop" {% if view == 'shop' %}selected{% endif %}>CPC seluruh toko</option>
             <option value="campaigns" {% if view == 'campaigns' %}selected{% endif %}>Campaign produk dan stok</option>
+            <option value="gms" {% if view == 'gms' %}selected{% endif %}>GMS dan stok</option>
         </select>
     </label>
     {% for name, label, value in [('start', 'Tanggal mulai', start), ('end', 'Tanggal akhir', end)] %}
@@ -65,6 +80,16 @@
 <section class="rounded bg-white dark:bg-slate-900">
     {{ metrics_table(report.metrics, 'Performa harian CPC seluruh toko', 'broad_roas') }}
 </section>
+{% elif view == 'gms' %}
+{% if report.campaign_id is not none %}
+<p class="mb-3 text-sm">Hanya produk yang punya data performa pada periode ini yang ditampilkan. Stok adalah angka terakhir yang tercatat di katalog, bukan stok historis. Waktu sinkronisasi berlaku untuk listing, bukan khusus angka stok.</p>
+<section class="mb-4 rounded bg-white dark:bg-slate-900">
+    {{ metrics_table([report.summary] if report.summary else [], 'Ringkasan periode GMS #' ~ report.campaign_id, 'broad_roi', gms=true) }}
+    {{ metrics_table(report['items'], 'Performa per produk dan stok', 'broad_roi', gms=true, products=report.products) }}
+</section>
+{% else %}
+<p>Shopee tidak mengembalikan campaign GMS untuk periode ini.</p>
+{% endif %}
 {% else %}
 <p class="mb-3 text-sm">Stok dan tautan produk mencerminkan data terbaru yang tersedia. Ini bukan stok atau susunan produk pada tanggal iklan.</p>
 {% for campaign in report.campaigns %}
@@ -98,12 +123,12 @@
 {% else %}
 <p>Tidak ada campaign produk pada halaman ini.{% if not include_closed %} Campaign berstatus closed disembunyikan.{% endif %}</p>
 {% endfor %}
-{% if previous_offset is not none or report.next_offset is defined and report.next_offset is not none %}
-<nav aria-label="Halaman campaign" class="mt-4 flex gap-4 text-sm">
-    {% if previous_offset is not none %}<a class="underline" href="/ads?view=campaigns&amp;start={{ start }}&amp;end={{ end }}&amp;offset={{ previous_offset }}{% if include_closed %}&amp;include_closed=1{% endif %}">Sebelumnya</a>{% endif %}
-    {% if report.next_offset is defined and report.next_offset is not none %}<a class="underline" href="/ads?view=campaigns&amp;start={{ start }}&amp;end={{ end }}&amp;offset={{ report.next_offset }}{% if include_closed %}&amp;include_closed=1{% endif %}">Berikutnya</a>{% endif %}
-</nav>
 {% endif %}
+{% if view != 'shop' and (previous_offset is not none or report.get('next_offset') is not none) %}
+<nav aria-label="Halaman laporan" class="mt-4 flex gap-4 text-sm">
+    {% if previous_offset is not none %}<a class="underline" href="/ads?view={{ view }}&amp;start={{ start }}&amp;end={{ end }}&amp;offset={{ previous_offset }}{% if view == 'campaigns' and include_closed %}&amp;include_closed=1{% endif %}">Sebelumnya</a>{% endif %}
+    {% if report.get('next_offset') is not none %}<a class="underline" href="/ads?view={{ view }}&amp;start={{ start }}&amp;end={{ end }}&amp;offset={{ report.next_offset }}{% if view == 'campaigns' and include_closed %}&amp;include_closed=1{% endif %}">Berikutnya</a>{% endif %}
+</nav>
 {% endif %}
 {% endif %}
 {% endblock %}

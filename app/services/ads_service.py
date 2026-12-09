@@ -107,12 +107,55 @@ async def _campaign_index(token: str, shop_id: int):
     return sorted(ordered, key=priority), common, warning
 
 
+async def _catalog_products(session: AsyncSession, shop_id: int, item_ids: set[int]):
+    # Use the listing total; missing values stay unknown rather than summing variants.
+    if not item_ids:
+        return {}
+    rows = await session.scalars(select(Product).where(Product.shop_id == shop_id, Product.item_id.in_(item_ids)))
+    return {product.item_id: product for product in rows}
+
+
+async def _gms_report(session: AsyncSession, token: str, shop_id: int, dates: dict[str, str], offset: int):
+    result = await shopee_client.shop_request(
+        "/api/v2/ads/get_gms_campaign_performance", token, shop_id, method="POST", json=dates,
+    )
+    if isinstance(result, dict) and result.get("error") == "ads_error_product_gms_campaign_not_found":
+        return {"campaign_id": None}
+    summary, warning = _report_response(result)
+    if (not isinstance(summary, dict) or type(summary.get("campaign_id")) is not int
+            or summary["campaign_id"] <= 0 or not isinstance(summary.get("report"), dict)):
+        raise AdsReportUnavailable()
+    campaign_id = summary["campaign_id"]
+    size = CAMPAIGN_PAGE_SIZE
+    result = await shopee_client.shop_request(
+        "/api/v2/ads/get_gms_item_performance", token, shop_id, method="POST",
+        json={**dates, "campaign_id": campaign_id, "offset": offset, "limit": size},
+    )
+    page, page_warning = _report_response(result)
+    if not isinstance(page, dict) or page.get("campaign_id") != campaign_id:
+        raise AdsReportUnavailable()
+    items = _objects(page.get("result_list"))
+    has_next = page.get("has_next_page")
+    if (type(has_next) is not bool or len(items) > size or (has_next and not items)
+            or any(type(row.get("item_id")) is not int or row["item_id"] <= 0
+                   or not isinstance(row.get("report"), dict) for row in items)):
+        raise AdsReportUnavailable()
+    return {
+        "campaign_id": campaign_id, "summary": summary["report"], "items": items,
+        "products": await _catalog_products(session, shop_id, {row["item_id"] for row in items}),
+        "next_offset": offset + size if has_next else None, "warning": warning or page_warning,
+    }
+
+
 async def load_report(session: AsyncSession, token: str, shop_id: int, start: date, end: date,
                       view: str, offset: int, *, include_closed: bool = False):
     dates = {"start_date": start.strftime("%d-%m-%Y"), "end_date": end.strftime("%d-%m-%Y")}
     if view == "shop":
         data, warning = await _read("get_all_cpc_ads_daily_performance", token, shop_id, dates)
         return {"metrics": _objects(data), "warning": warning}
+
+    if view == "gms":
+        return await _gms_report(session, token, shop_id, dates, offset)
 
     ordered, common, warning = await _campaign_index(token, shop_id)
     if not include_closed:
@@ -134,18 +177,13 @@ async def load_report(session: AsyncSession, token: str, shop_id: int, start: da
         if type(row.get("campaign_id")) is int and row["campaign_id"] in ids and row["campaign_id"] not in rejected
     }
 
-    # ponytail: use Shopee's listing total from the local catalog; keep null unknown
-    # until there is a need to compute a verified total from all active variants.
     items_by_campaign = {}
     for campaign_id in ids:
         linked = common.get(campaign_id, {}).get("item_id_list")
         if isinstance(linked, list) and all(type(item) is int and item > 0 for item in linked):
             items_by_campaign[campaign_id] = list(dict.fromkeys(linked))
     item_ids = {item for items in items_by_campaign.values() for item in items}
-    products = {}
-    if item_ids:
-        rows = await session.scalars(select(Product).where(Product.shop_id == shop_id, Product.item_id.in_(item_ids)))
-        products = {p.item_id: p for p in rows}
+    products = await _catalog_products(session, shop_id, item_ids)
     return {
         "campaigns": [{
             "id": campaign_id,
