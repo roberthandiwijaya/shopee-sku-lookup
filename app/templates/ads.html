@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Laporan Iklan Shopee{% endblock %}
+
+{% macro metrics_table(rows, caption, roas_key) %}
+{% if rows %}
+<div class="overflow-x-auto" tabindex="0" role="region" aria-label="{{ caption }}">
+    <table class="w-full whitespace-nowrap text-sm">
+        <caption class="p-3 text-left font-semibold">{{ caption }}</caption>
+        <thead class="bg-stone-100 dark:bg-slate-800">
+            <tr>
+                <th scope="col" class="p-3 text-left">Tanggal</th>
+                {% for label in ('Impresi', 'Klik', 'Biaya', 'Konversi', 'GMV', 'ROAS') %}
+                <th scope="col" class="p-3 text-right">{{ label }}</th>
+                {% endfor %}
+            </tr>
+        </thead>
+        <tbody class="divide-y divide-stone-200 dark:divide-slate-700">
+            {% for row in rows %}
+            <tr>
+                <th scope="row" class="p-3 text-left font-medium">{{ row.get('date') or '—' }}</th>
+                {% for key in ('impression', 'clicks', 'expense', 'broad_order', 'broad_gmv', roas_key) %}
+                <td class="p-3 text-right tabular-nums">{{ row[key] if row.get(key) is not none else '—' }}</td>
+                {% endfor %}
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<p class="p-3 text-sm">Tidak ada data performa untuk periode ini.</p>
+{% endif %}
+{% endmacro %}
+
+{% block content %}
+<h1 class="text-2xl font-bold">Laporan Iklan Shopee</h1>
+<p class="mt-2 text-sm">Histori Shopee Ads V2: pilih 2 hari hingga 1 bulan dalam 6 bulan terakhir. Hari ini dapat belum lengkap.</p>
+<form action="/ads" method="get" class="my-5 flex flex-wrap items-end gap-3">
+    <label class="text-sm font-medium">Laporan
+        <select name="view" class="mt-1 block rounded border border-slate-400 bg-white p-2 dark:bg-slate-900">
+            <option value="shop" {% if view == 'shop' %}selected{% endif %}>CPC seluruh toko</option>
+            <option value="campaigns" {% if view == 'campaigns' %}selected{% endif %}>Campaign produk dan stok</option>
+        </select>
+    </label>
+    {% for name, label, value in [('start', 'Tanggal mulai', start), ('end', 'Tanggal akhir', end)] %}
+    <label class="text-sm font-medium">{{ label }}
+        <input name="{{ name }}" type="date" min="{{ earliest }}" max="{{ today }}" value="{{ value }}" required
+               class="mt-1 block rounded border border-slate-400 bg-white p-2 dark:bg-slate-900">
+    </label>
+    {% endfor %}
+    {% if view == 'campaigns' %}
+    <label class="flex items-center gap-2 py-2 text-sm font-medium">
+        <input type="checkbox" name="include_closed" value="1"{% if include_closed %} checked{% endif %}>
+        Tampilkan campaign berstatus closed
+    </label>
+    {% endif %}
+    <button type="submit" class="rounded bg-orange-700 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-800">Tampilkan</button>
+</form>
+
+{% if error %}
+<p role="alert" class="rounded border border-red-500 p-3">{{ error }}</p>
+{% else %}
+{% if report.warning %}<p role="status" class="mb-3 rounded border border-amber-500 p-3">Sebagian data Shopee mungkin tidak lengkap.</p>{% endif %}
+<p class="mb-3 text-sm">Biaya dan GMV menggunakan mata uang toko. Konversi, GMV, dan ROAS memakai atribusi seluruh toko (broad) dari Shopee.</p>
+{% if view == 'shop' %}
+<section class="rounded bg-white dark:bg-slate-900">
+    {{ metrics_table(report.metrics, 'Performa harian CPC seluruh toko', 'broad_roas') }}
+</section>
+{% else %}
+<p class="mb-3 text-sm">Stok dan tautan produk mencerminkan data terbaru yang tersedia. Ini bukan stok atau susunan produk pada tanggal iklan.</p>
+{% for campaign in report.campaigns %}
+<details class="mb-3 rounded bg-white p-3 dark:bg-slate-900"{% if campaign.linked_items and campaign.linked_items | length > 1 %} open{% endif %}>
+    <summary class="cursor-pointer font-semibold">
+        {{ campaign.name or 'Campaign' }} · #{{ campaign.id }}{% if campaign.status %} · {{ campaign.status }}{% endif %}{% if campaign.linked_items is not none %} · {{ campaign.linked_items | length }} produk{% endif %}
+    </summary>
+    <h2 class="mt-3 font-semibold">Stok produk yang ditautkan</h2>
+    {% if campaign.linked_items is none %}
+    <p class="text-sm">Data tautan produk tidak tersedia.</p>
+    {% elif not campaign.linked_items %}
+    <p class="text-sm">Tidak ada produk yang ditautkan.</p>
+    {% else %}
+    <ul class="list-disc pl-5 text-sm">
+        {% for item_id in campaign.linked_items %}
+        {% set product = report.products.get(item_id) %}
+        <li>
+            {{ product.item_name ~ ' (#' ~ item_id ~ ')' if product else 'Produk ' ~ item_id }} —
+            {% if product and product.stock is not none %}{{ product.stock }} pcs{% else %}Stok tidak tersedia{% endif %}
+            {% if product and product.synced_at %} · Sinkron terakhir: {{ product.synced_at | wib }}{% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    {% if campaign.performance_unavailable %}
+    <p class="p-3 text-sm">Performa harian tidak tersedia untuk campaign ini.</p>
+    {% else %}
+    {{ metrics_table(campaign.metrics, 'Performa harian campaign #' ~ campaign.id, 'broad_roi') }}
+    {% endif %}
+</details>
+{% else %}
+<p>Tidak ada campaign produk pada halaman ini.{% if not include_closed %} Campaign berstatus closed disembunyikan.{% endif %}</p>
+{% endfor %}
+{% if previous_offset is not none or report.next_offset is defined and report.next_offset is not none %}
+<nav aria-label="Halaman campaign" class="mt-4 flex gap-4 text-sm">
+    {% if previous_offset is not none %}<a class="underline" href="/ads?view=campaigns&amp;start={{ start }}&amp;end={{ end }}&amp;offset={{ previous_offset }}{% if include_closed %}&amp;include_closed=1{% endif %}">Sebelumnya</a>{% endif %}
+    {% if report.next_offset is defined and report.next_offset is not none %}<a class="underline" href="/ads?view=campaigns&amp;start={{ start }}&amp;end={{ end }}&amp;offset={{ report.next_offset }}{% if include_closed %}&amp;include_closed=1{% endif %}">Berikutnya</a>{% endif %}
+</nav>
+{% endif %}
+{% endif %}
+{% endif %}
+{% endblock %}
