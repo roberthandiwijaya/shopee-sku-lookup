@@ -1,39 +1,72 @@
 {% extends "base.html" %}
+{% block language %}id{% endblock %}
 {% block title %}Laporan Iklan Shopee{% endblock %}
+{% block head %}
+<style>
+    .ads { --surface: #fff; --tint: #f8fafc; --line: #cbd5e1; --ink: #0f172a; --muted: #475569;
+           --accent: #9a3412; --focus: #1d4ed8; color: var(--ink); }
+    .dark .ads { --surface: #0f172a; --tint: #1e293b; --line: #475569; --ink: #f1f5f9; --muted: #cbd5e1;
+                 --accent: #fdba74; --focus: #93c5fd; }
+    .ads :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+    .ads-muted { color: var(--muted); }
+    .ads-panel { min-width: 0; border: 1px solid var(--line); border-radius: .75rem; background: var(--surface); }
+    .ads-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 1rem; align-items: end; }
+    .ads-filters select, .ads-filters input[type=date] { display: block; width: 100%; min-width: 0; margin-top: .25rem;
+        min-height: 44px; padding: .5rem .65rem; border: 1px solid var(--muted); border-radius: .375rem; background: var(--surface); color: inherit; }
+    .ads-action { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; border-radius: .375rem;
+        padding: .5rem .875rem; font-weight: 600; }
+    .ads-submit { background: var(--accent); color: var(--surface); }
+    .ads-scroll { position: relative; overflow-x: auto; }
+    .ads-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    .ads-table caption { padding: .875rem 1rem; text-align: left; font-weight: 700; }
+    .ads-table th, .ads-table td { padding: .65rem .85rem; vertical-align: top; }
+    .ads-table thead { background: var(--tint); color: var(--muted); }
+    .ads-table tbody tr { border-top: 1px solid var(--line); }
+    .ads-table tbody tr:hover { background: var(--tint); }
+    .ads-number { text-align: right; white-space: nowrap; }
+    .ads-product { min-width: 10rem; max-width: 24rem; overflow-wrap: anywhere; }
+    .ads-stock { min-width: 8rem; }
+    .ads-campaign summary { padding: .875rem 1rem; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+    .ads-campaign[open] summary { border-bottom: 1px solid var(--line); }
+    .ads-campaign li { overflow-wrap: anywhere; }
+    @media (prefers-reduced-motion: reduce) { body { transition: none !important; } }
+</style>
+{% endblock %}
 
 {% macro metrics_table(rows, caption, roas_key, gms=false, products=none) %}
-{% set columns = [('impression', 'Impresi'), ('clicks', 'Klik'), ('expense', 'Biaya'),
-    ('broad_order', 'Konversi dari iklan' if gms else 'Konversi')] %}
+{% set columns = [('impression', 'Impresi'), ('clicks', 'Klik'), ('expense', 'Biaya'), ('broad_order', 'Konversi dari iklan')] %}
 {% if gms %}{% set columns = columns + [('broad_order_amount', 'Produk terjual')] %}{% endif %}
 {% set columns = columns + [('broad_gmv', 'GMV'), (roas_key, 'ROAS')] %}
 {% if rows %}
-<div class="overflow-x-auto" tabindex="0" role="region" aria-label="{{ caption }}">
-    <table class="w-full whitespace-nowrap text-sm">
-        <caption class="p-3 text-left font-semibold">{{ caption }}</caption>
-        <thead class="bg-stone-100 dark:bg-slate-800">
+<div class="ads-scroll" tabindex="0" role="region" aria-label="{{ caption }}" aria-describedby="ads-table-help">
+    <table class="ads-table text-sm">
+        <caption>{{ caption }}</caption>
+        <thead>
             <tr>
-                <th scope="col" class="p-3 text-left">{{ 'Produk' if products is not none else 'Periode' if gms else 'Tanggal' }}</th>
-                {% if products is not none %}<th scope="col" class="p-3 text-left">Stok terakhir</th>{% endif %}
-                {% for key, label in columns %}
-                <th scope="col" class="p-3 text-right">{{ label }}</th>
-                {% endfor %}
+                <th scope="col" class="text-left">{{ 'Produk' if products is not none else 'Periode' if gms else 'Tanggal' }}</th>
+                {% if products is not none %}<th scope="col" class="text-left">Stok terakhir</th>{% endif %}
+                {% for key, label in columns %}<th scope="col" class="text-right">{{ label }}</th>{% endfor %}
             </tr>
         </thead>
-        <tbody class="divide-y divide-stone-200 dark:divide-slate-700">
+        <tbody>
             {% for row in rows %}
             <tr>
                 {% if products is not none %}
                 {% set product = products.get(row.item_id) %}
-                <th scope="row" class="p-3 text-left font-medium">{{ product.item_name ~ ' (#' ~ row.item_id ~ ')' if product else 'Produk ' ~ row.item_id }}</th>
-                <td class="p-3">{{ product.stock ~ ' pcs' if product and product.stock is not none else 'Stok tidak tersedia' }}
-                    {% if product and product.synced_at %}<small class="block">Sinkronisasi listing: {{ product.synced_at | wib }}</small>{% endif %}
+                <th scope="row" class="ads-product text-left font-semibold">
+                    {{ product.item_name if product else 'Produk ' ~ row.item_id }}
+                    {% if product %}<small class="ads-muted block font-normal">#{{ row.item_id }}</small>{% endif %}
+                </th>
+                <td class="ads-stock">
+                    {% if product and product.stock is not none %}{{ product.stock }} pcs{% else %}<span class="ads-muted">Stok tidak tersedia</span>{% endif %}
+                    {% if product and product.synced_at %}<small class="ads-muted block">Sinkronisasi listing: {{ product.synced_at | wib }}</small>{% endif %}
                 </td>
                 {% else %}
-                <th scope="row" class="p-3 text-left font-medium">{{ 'Total periode' if gms else row.get('date') or '—' }}</th>
+                <th scope="row" class="whitespace-nowrap text-left font-medium">{{ 'Total periode' if gms else row.get('date') or '—' }}</th>
                 {% endif %}
                 {% set metrics = row.report if products is not none else row %}
                 {% for key, label in columns %}
-                <td class="p-3 text-right tabular-nums">{{ metrics[key] if metrics.get(key) is not none else '—' }}</td>
+                <td class="ads-number">{% if metrics.get(key) is not none %}{{ metrics[key] }}{% else %}<span class="ads-muted" aria-hidden="true">—</span><span class="sr-only">Tidak tersedia</span>{% endif %}</td>
                 {% endfor %}
             </tr>
             {% endfor %}
@@ -41,94 +74,114 @@
     </table>
 </div>
 {% else %}
-<p class="p-3 text-sm">Tidak ada data performa untuk periode ini.</p>
+<div class="p-4 text-sm">
+    <p class="font-semibold">{{ caption }}</p>
+    <p class="ads-muted">Tidak ada data performa untuk periode ini. Coba pilih periode lain.</p>
+</div>
 {% endif %}
 {% endmacro %}
 
 {% block content %}
-<h1 class="text-2xl font-bold">Laporan Iklan Shopee</h1>
-<p class="mt-2 text-sm">Histori Shopee Ads V2: pilih 2 hari hingga 1 bulan dalam 6 bulan terakhir. Hari ini dapat belum lengkap.</p>
-<form action="/ads" method="get" class="my-5 flex flex-wrap items-end gap-3">
-    <label class="text-sm font-medium">Laporan
-        <select name="view" class="mt-1 block rounded border border-slate-400 bg-white p-2 dark:bg-slate-900">
-            <option value="shop" {% if view == 'shop' %}selected{% endif %}>CPC seluruh toko</option>
-            <option value="campaigns" {% if view == 'campaigns' %}selected{% endif %}>Campaign produk dan stok</option>
-            <option value="gms" {% if view == 'gms' %}selected{% endif %}>GMS dan stok</option>
-        </select>
-    </label>
-    {% for name, label, value in [('start', 'Tanggal mulai', start), ('end', 'Tanggal akhir', end)] %}
-    <label class="text-sm font-medium">{{ label }}
-        <input name="{{ name }}" type="date" min="{{ earliest }}" max="{{ today }}" value="{{ value }}" required
-               class="mt-1 block rounded border border-slate-400 bg-white p-2 dark:bg-slate-900">
-    </label>
-    {% endfor %}
-    {% if view == 'campaigns' %}
-    <label class="flex items-center gap-2 py-2 text-sm font-medium">
-        <input type="checkbox" name="include_closed" value="1"{% if include_closed %} checked{% endif %}>
-        Tampilkan campaign berstatus closed
-    </label>
-    {% endif %}
-    <button type="submit" class="rounded bg-orange-700 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-800">Tampilkan</button>
+<div class="ads space-y-5">
+<header>
+    <p class="ads-muted mb-1 text-xs font-semibold uppercase tracking-wider" lang="en">Shopee Ads</p>
+    <h1 class="text-3xl font-bold tracking-tight">Laporan Iklan Shopee</h1>
+</header>
+<form action="/ads" method="get" class="ads-panel p-4" aria-labelledby="ads-filter-title" aria-describedby="ads-date-help">
+    <h2 id="ads-filter-title" class="mb-3 font-semibold">Filter laporan</h2>
+    <div class="ads-filters text-sm">
+        <label class="font-medium">Jenis laporan
+            <select name="view">
+                <option value="shop" {% if view == 'shop' %}selected{% endif %}>CPC seluruh toko</option>
+                <option value="campaigns" {% if view == 'campaigns' %}selected{% endif %}>Campaign produk dan stok</option>
+                <option value="gms" {% if view == 'gms' %}selected{% endif %}>GMS dan stok</option>
+            </select>
+        </label>
+        {% for name, label, value in [('start', 'Tanggal mulai', start), ('end', 'Tanggal akhir', end)] %}
+        <label class="font-medium">{{ label }}
+            <input name="{{ name }}" type="date" min="{{ earliest }}" max="{{ today }}" value="{{ value }}" required aria-describedby="ads-date-help">
+        </label>
+        {% endfor %}
+        {% if view == 'campaigns' %}
+        <label class="inline-flex min-h-11 cursor-pointer items-center gap-2">
+            <input type="checkbox" name="include_closed" value="1"{% if include_closed %} checked{% endif %}>
+            Tampilkan campaign berstatus closed
+        </label>
+        {% endif %}
+        <button type="submit" class="ads-action ads-submit">Tampilkan</button>
+    </div>
+    <p id="ads-date-help" class="ads-muted mt-2 text-sm">Pilih 2 hari hingga 1 bulan dalam 6 bulan terakhir. Data hari ini mungkin belum lengkap.</p>
 </form>
 
 {% if error %}
-<p role="alert" class="rounded border border-red-500 p-3">{{ error }}</p>
+    <div role="alert" class="ads-panel border-l-4 p-4 text-sm">
+        <p class="font-semibold">Laporan tidak dapat ditampilkan</p>
+        <p class="ads-muted mt-1">{{ error }}</p>
+    </div>
 {% else %}
-{% if report.warning %}<p role="status" class="mb-3 rounded border border-amber-500 p-3">Sebagian data Shopee mungkin tidak lengkap.</p>{% endif %}
-<p class="mb-3 text-sm">Biaya dan GMV menggunakan mata uang toko. Konversi, GMV, dan ROAS memakai atribusi seluruh toko (broad) dari Shopee.</p>
-{% if view == 'shop' %}
-<section class="rounded bg-white dark:bg-slate-900">
-    {{ metrics_table(report.metrics, 'Performa harian CPC seluruh toko', 'broad_roas') }}
-</section>
-{% elif view == 'gms' %}
-{% if report.campaign_id is not none %}
-<p class="mb-3 text-sm">Hanya produk yang punya data performa pada periode ini yang ditampilkan. Stok adalah angka terakhir yang tercatat di katalog, bukan stok historis. Waktu sinkronisasi berlaku untuk listing, bukan khusus angka stok.</p>
-<section class="mb-4 rounded bg-white dark:bg-slate-900">
-    {{ metrics_table([report.summary] if report.summary else [], 'Ringkasan periode GMS #' ~ report.campaign_id, 'broad_roi', gms=true) }}
-    {{ metrics_table(report['items'], 'Performa per produk dan stok', 'broad_roi', gms=true, products=report.products) }}
-</section>
-{% else %}
-<p>Shopee tidak mengembalikan campaign GMS untuk periode ini.</p>
-{% endif %}
-{% else %}
-<p class="mb-3 text-sm">Stok dan tautan produk mencerminkan data terbaru yang tersedia. Ini bukan stok atau susunan produk pada tanggal iklan.</p>
-{% for campaign in report.campaigns %}
-<details class="mb-3 rounded bg-white p-3 dark:bg-slate-900"{% if campaign.linked_items and campaign.linked_items | length > 1 %} open{% endif %}>
-    <summary class="cursor-pointer font-semibold">
-        {{ campaign.name or 'Campaign' }} · #{{ campaign.id }}{% if campaign.status %} · {{ campaign.status }}{% endif %}{% if campaign.linked_items is not none %} · {{ campaign.linked_items | length }} produk{% endif %}
-    </summary>
-    <h2 class="mt-3 font-semibold">Stok produk yang ditautkan</h2>
-    {% if campaign.linked_items is none %}
-    <p class="text-sm">Data tautan produk tidak tersedia.</p>
-    {% elif not campaign.linked_items %}
-    <p class="text-sm">Tidak ada produk yang ditautkan.</p>
-    {% else %}
-    <ul class="list-disc pl-5 text-sm">
-        {% for item_id in campaign.linked_items %}
-        {% set product = report.products.get(item_id) %}
-        <li>
-            {{ product.item_name ~ ' (#' ~ item_id ~ ')' if product else 'Produk ' ~ item_id }} —
-            {% if product and product.stock is not none %}{{ product.stock }} pcs{% else %}Stok tidak tersedia{% endif %}
-            {% if product and product.synced_at %} · Sinkron terakhir: {{ product.synced_at | wib }}{% endif %}
-        </li>
-        {% endfor %}
-    </ul>
+    <div class="space-y-1">
+        <h2 class="text-lg font-semibold">{{ 'CPC seluruh toko' if view == 'shop' else 'GMS dan stok' if view == 'gms' else 'Campaign produk dan stok' }}</h2>
+        <p class="ads-muted text-sm"><time datetime="{{ start }}">{{ start }}</time> s.d. <time datetime="{{ end }}">{{ end }}</time></p>
+        <p id="ads-table-help" class="ads-muted text-sm">Geser tabel ke samping jika kolom tidak muat. Tanda — berarti data tidak tersedia.</p>
+        <p class="ads-muted text-sm">Biaya dan GMV memakai mata uang toko. Konversi, GMV, dan ROAS memakai atribusi iklan seluruh toko (broad).</p>
+    </div>
+    {% if report.warning %}
+    <p role="status" class="ads-panel border-l-4 p-3 text-sm"><strong>Data sebagian:</strong> Sebagian data Shopee mungkin tidak lengkap.</p>
     {% endif %}
-    {% if campaign.performance_unavailable %}
-    <p class="p-3 text-sm">Performa harian tidak tersedia untuk campaign ini.</p>
+    {% if view == 'shop' %}
+    <div class="ads-panel">{{ metrics_table(report.metrics, 'Performa harian CPC seluruh toko', 'broad_roas') }}</div>
+    {% elif view == 'gms' %}
+        {% if report.campaign_id is not none %}
+        <div class="ads-panel">{{ metrics_table([report.summary] if report.summary else [], 'Ringkasan periode GMS #' ~ report.campaign_id, 'broad_roi', gms=true) }}</div>
+        <p class="ads-muted text-sm">Hanya produk dengan data performa yang ditampilkan. Stok adalah angka terakhir di katalog, bukan stok historis. Waktu sinkronisasi berlaku untuk listing, bukan khusus angka stok.</p>
+        <div class="ads-panel">{{ metrics_table(report['items'], 'Performa per produk dan stok', 'broad_roi', gms=true, products=report.products) }}</div>
+        {% else %}
+        <p class="ads-panel p-4 text-sm">Shopee tidak mengembalikan campaign GMS untuk periode ini. Coba pilih periode lain.</p>
+        {% endif %}
     {% else %}
-    {{ metrics_table(campaign.metrics, 'Performa harian campaign #' ~ campaign.id, 'broad_roi') }}
+    <p class="ads-muted text-sm">Buka detail campaign untuk melihat produk dan performanya. Stok dan tautan produk memakai data terbaru yang tersedia, bukan keadaan pada tanggal iklan.</p>
+    <div class="space-y-3">
+    {% for campaign in report.campaigns %}
+    <details class="ads-panel ads-campaign"{% if campaign.linked_items and campaign.linked_items | length > 1 %} open{% endif %}>
+        <summary class="font-semibold">
+            {{ campaign.name or 'Campaign' }} · #{{ campaign.id }}{% if campaign.status %} · <span class="ads-muted" lang="en">{{ campaign.status }}</span>{% endif %}{% if campaign.linked_items is not none %} · {{ campaign.linked_items | length }} produk{% endif %}
+        </summary>
+        <div class="p-4 text-sm">
+            <h3 class="mb-2 font-semibold">Stok produk yang ditautkan</h3>
+            {% if campaign.linked_items is none %}
+            <p class="ads-muted">Data tautan produk tidak tersedia.</p>
+            {% elif not campaign.linked_items %}
+            <p class="ads-muted">Tidak ada produk yang ditautkan.</p>
+            {% else %}
+            <ul class="list-disc space-y-1 pl-5 [overflow-wrap:anywhere]">
+                {% for item_id in campaign.linked_items %}
+                {% set product = report.products.get(item_id) %}
+                <li>
+                    {{ product.item_name ~ ' (#' ~ item_id ~ ')' if product else 'Produk ' ~ item_id }} —
+                    {% if product and product.stock is not none %}{{ product.stock }} pcs{% else %}<span class="ads-muted">Stok tidak tersedia</span>{% endif %}
+                    {% if product and product.synced_at %}<small class="ads-muted"> · Sinkronisasi listing: {{ product.synced_at | wib }}</small>{% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+        </div>
+        {% if campaign.performance_unavailable %}
+        <p class="ads-muted px-4 pb-4 text-sm">Performa harian tidak tersedia untuk campaign ini.</p>
+        {% else %}
+        {{ metrics_table(campaign.metrics, 'Performa harian campaign #' ~ campaign.id, 'broad_roi') }}
+        {% endif %}
+    </details>
+    {% else %}
+    <p class="ads-panel p-4 text-sm">Tidak ada campaign produk pada halaman ini.{% if not include_closed %} Untuk melihat campaign berstatus closed, aktifkan opsi di filter.{% endif %}</p>
+    {% endfor %}
+    </div>
     {% endif %}
-</details>
-{% else %}
-<p>Tidak ada campaign produk pada halaman ini.{% if not include_closed %} Campaign berstatus closed disembunyikan.{% endif %}</p>
-{% endfor %}
+    {% if view != 'shop' and (previous_offset is not none or report.get('next_offset') is not none) %}
+    <nav aria-label="Halaman laporan" class="flex flex-wrap gap-3 text-sm">
+        {% if previous_offset is not none %}<a class="ads-action ads-panel underline" rel="prev" href="/ads?view={{ view }}&amp;start={{ start }}&amp;end={{ end }}&amp;offset={{ previous_offset }}{% if view == 'campaigns' and include_closed %}&amp;include_closed=1{% endif %}">Halaman sebelumnya</a>{% endif %}
+        {% if report.get('next_offset') is not none %}<a class="ads-action ads-panel underline" rel="next" href="/ads?view={{ view }}&amp;start={{ start }}&amp;end={{ end }}&amp;offset={{ report.next_offset }}{% if view == 'campaigns' and include_closed %}&amp;include_closed=1{% endif %}">Halaman berikutnya</a>{% endif %}
+    </nav>
+    {% endif %}
 {% endif %}
-{% if view != 'shop' and (previous_offset is not none or report.get('next_offset') is not none) %}
-<nav aria-label="Halaman laporan" class="mt-4 flex gap-4 text-sm">
-    {% if previous_offset is not none %}<a class="underline" href="/ads?view={{ view }}&amp;start={{ start }}&amp;end={{ end }}&amp;offset={{ previous_offset }}{% if view == 'campaigns' and include_closed %}&amp;include_closed=1{% endif %}">Sebelumnya</a>{% endif %}
-    {% if report.get('next_offset') is not none %}<a class="underline" href="/ads?view={{ view }}&amp;start={{ start }}&amp;end={{ end }}&amp;offset={{ report.next_offset }}{% if view == 'campaigns' and include_closed %}&amp;include_closed=1{% endif %}">Berikutnya</a>{% endif %}
-</nav>
-{% endif %}
-{% endif %}
+</div>
 {% endblock %}

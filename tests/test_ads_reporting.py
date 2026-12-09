@@ -104,6 +104,10 @@ async def test_gms_report_with_current_stock(logged_in_client, ads_dependencies,
                       "view=gms&amp;start=2026-12-03&amp;end=2026-12-09&amp;offset=40"):
             assert value in response.text
         assert "Solo Product ZZ-9001" not in response.text
+        assert '<html lang="id">' in response.text
+        assert 'aria-label="Performa per produk dan stok" aria-describedby="ads-table-help"' in response.text
+        assert '<th scope="row" class="ads-product' in response.text
+        assert 'rel="next"' in response.text
 
 
 @pytest.mark.parametrize("query", [

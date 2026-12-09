@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{% block language %}en{% endblock %}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -197,9 +197,10 @@
         .htmx-request .htmx-indicator { display: inline-block; }
         .htmx-request.htmx-indicator { display: inline-block; }
     </style>
+    {% block head %}{% endblock %}
 </head>
 <body class="min-h-screen bg-stone-100 text-slate-900 transition-colors duration-200 dark:bg-slate-950 dark:text-slate-100">
-    <nav class="bg-orange-500 shadow-lg transition-colors duration-200 dark:border-b dark:border-slate-800 dark:bg-slate-900">
+    <nav lang="en" class="bg-orange-500 shadow-lg transition-colors duration-200 dark:border-b dark:border-slate-800 dark:bg-slate-900">
         <div class="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
             <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
                 <span class="text-xl font-bold text-white">Idola Style - Shopee SKU Dashboard</span>
@@ -209,7 +210,7 @@
                 <a href="/products/bulk" class="text-orange-100 hover:text-white dark:text-slate-300 dark:hover:text-orange-300 text-sm font-medium">Bulk editing</a>
                 <a href="/discounts" class="text-orange-100 hover:text-white dark:text-slate-300 dark:hover:text-orange-300 text-sm font-medium {% if request.url.path.startswith('/discounts') %}border-b-2 border-white dark:border-orange-300 pb-0.5{% endif %}">Discounts</a>
                 {% if show_ads_nav or can_export_quantities %}
-                <a href="/ads" class="text-orange-100 hover:text-white dark:text-slate-300 dark:hover:text-orange-300 text-sm font-medium {% if request.url.path == '/ads' %}border-b-2 border-white dark:border-orange-300 pb-0.5{% endif %}" {% if request.url.path == '/ads' %}aria-current="page"{% endif %}>Laporan Iklan</a>
+                <a href="/ads" class="text-orange-100 hover:text-white dark:text-slate-300 dark:hover:text-orange-300 text-sm font-medium {% if request.url.path == '/ads' %}border-b-2 border-white dark:border-orange-300 pb-0.5{% endif %}" {% if request.url.path == '/ads' %}aria-current="page"{% endif %} lang="id">Laporan Iklan</a>
                 {% endif %}
                 {% endif %}
             </div>
