@@ -1,8 +1,9 @@
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Request
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
@@ -13,7 +14,8 @@ from app.config import settings
 from app.database import get_session
 from app.models.discount import Discount
 from app.models.product import Product
-from app.services import discount_service, product_service
+from app.services import ads_service, discount_service, product_service
+from app.services.catalog_stock_auth import can_export_quantities
 from app.services.dashboard_auth import require_login
 from app.services.shopee_auth import get_valid_token
 from app.services.shopee_client import build_auth_url
@@ -64,6 +66,7 @@ async def dashboard(request: Request, session: AsyncSession = Depends(get_sessio
         "auth_url": auth_url,
         "alert": alert,
         "shop_info": shop_info,
+        "show_ads_nav": await can_export_quantities(request, session),
         **paginated,
     })
 
@@ -81,7 +84,55 @@ async def discounts_page(request: Request, session: AsyncSession = Depends(get_s
         "discount_total_pages": discount_paginated["total_pages"],
         "discount_status": None,
         "discounts": discount_paginated["discounts"],
+        "show_ads_nav": await can_export_quantities(request, session),
     })
+
+
+@router.get("/ads", response_class=HTMLResponse, include_in_schema=False)
+async def ads_report(request: Request, session: AsyncSession = Depends(get_session)):
+    if not await can_export_quantities(request, session):
+        raise HTTPException(403, "Laporan iklan hanya tersedia untuk akun admin.", headers={"Cache-Control": "private, no-store"})
+
+    today = datetime.now(WIB).date()
+    earliest = ads_service.shift_months(today, -6)
+    query = request.query_params
+    start_text = query.get("start", (today - timedelta(days=6)).isoformat())
+    end_text = query.get("end", today.isoformat())
+    view = query.get("view", "shop")
+    offset_text = query.get("offset", "0")
+    include_closed = query.get("include_closed") == "1"
+    context = {
+        "show_ads_nav": True, "view": view, "start": start_text, "end": end_text,
+        "earliest": earliest, "today": today, "include_closed": include_closed, "report": {},
+    }
+    error = None
+    status = 200
+    try:
+        start, end = date.fromisoformat(start_text), date.fromisoformat(end_text)
+        size = ads_service.CAMPAIGN_PAGE_SIZE
+        offset = int(offset_text) if offset_text.isascii() and offset_text.isdecimal() and len(offset_text) <= 9 else -1
+        if (view not in {"shop", "campaigns"} or offset < 0 or offset % size
+                or start.isoformat() != start_text or end.isoformat() != end_text
+                or not earliest <= start < end <= today or end > ads_service.shift_months(start, 1)):
+            raise ValueError
+    except ValueError:
+        error, status = "Filter tidak valid. Pilih 2 hari hingga 1 bulan dalam 6 bulan terakhir.", 400
+    else:
+        context["previous_offset"] = offset - size if offset else None
+        shop_id = settings.shopee_shop_id
+        try:
+            token = await get_valid_token(shop_id) if shop_id else None
+            if token:
+                context["report"] = await ads_service.load_report(
+                    session, token, shop_id, start, end, view, offset, include_closed=include_closed,
+                )
+            else:
+                error, status = "Laporan belum tersedia. Periksa otorisasi Shopee.", 503
+        except (ads_service.AdsReportUnavailable, httpx.HTTPError, ValueError):
+            error, status = "Laporan Shopee tidak tersedia. Periksa izin Ads V2 atau coba lagi nanti.", 502
+
+    return templates.TemplateResponse(request, "ads.html", {**context, "error": error}, status_code=status,
+                                      headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/partials/sync-status", response_class=HTMLResponse)

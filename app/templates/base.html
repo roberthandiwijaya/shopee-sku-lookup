@@ -189,7 +189,7 @@
             });
         })();
     </script>
-    <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+    <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" integrity="sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+" crossorigin="anonymous"></script>
     <style>
         :root { color-scheme: light; }
         html.dark { color-scheme: dark; }
@@ -208,6 +208,9 @@
                 <a href="/" class="text-orange-100 hover:text-white dark:text-slate-300 dark:hover:text-orange-300 text-sm font-medium {% if request.url.path == '/' %}border-b-2 border-white dark:border-orange-300 pb-0.5{% endif %}">Dashboard</a>
                 <a href="/products/bulk" class="text-orange-100 hover:text-white dark:text-slate-300 dark:hover:text-orange-300 text-sm font-medium">Bulk editing</a>
                 <a href="/discounts" class="text-orange-100 hover:text-white dark:text-slate-300 dark:hover:text-orange-300 text-sm font-medium {% if request.url.path.startswith('/discounts') %}border-b-2 border-white dark:border-orange-300 pb-0.5{% endif %}">Discounts</a>
+                {% if show_ads_nav or can_export_quantities %}
+                <a href="/ads" class="text-orange-100 hover:text-white dark:text-slate-300 dark:hover:text-orange-300 text-sm font-medium {% if request.url.path == '/ads' %}border-b-2 border-white dark:border-orange-300 pb-0.5{% endif %}" {% if request.url.path == '/ads' %}aria-current="page"{% endif %}>Laporan Iklan</a>
+                {% endif %}
                 {% endif %}
             </div>
             <div class="flex flex-wrap items-center justify-end gap-4">

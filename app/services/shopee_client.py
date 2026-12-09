@@ -10,6 +10,8 @@ import httpx
 from app.config import settings
 
 logger = logging.getLogger(__name__)
+# HTTPX INFO messages include the full signed URL, including the shop token.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 MAX_RETRIES = 3
 RETRY_BASE_DELAY = 2  # seconds
@@ -66,8 +68,10 @@ async def public_request(
     async with httpx.AsyncClient(timeout=30) as client:
         resp = await _request_with_retry(client, method, url, params=base_params, **kwargs)
         data = resp.json()
-        if data.get("error"):
-            logger.error("Shopee API error %s %s: %s", method, path, data)
+        if not isinstance(data, dict):
+            raise ValueError("Invalid Shopee response envelope")
+        if data.get("error") not in (None, "", "-"):
+            logger.error("Shopee API error %s %s (HTTP %d)", method, path, resp.status_code)
         return data
 
 
@@ -81,8 +85,10 @@ async def shop_request(
     async with httpx.AsyncClient(timeout=30) as client:
         resp = await _request_with_retry(client, method, url, params=base_params, **kwargs)
         data = resp.json()
-        if data.get("error"):
-            logger.error("Shopee API error %s %s: %s", method, path, data)
+        if not isinstance(data, dict):
+            raise ValueError("Invalid Shopee response envelope")
+        if data.get("error") not in (None, "", "-"):
+            logger.error("Shopee API error %s %s (HTTP %d)", method, path, resp.status_code)
         return data
 
 
