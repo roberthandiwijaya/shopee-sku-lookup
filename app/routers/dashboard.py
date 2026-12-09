@@ -111,7 +111,7 @@ async def ads_report(request: Request, session: AsyncSession = Depends(get_sessi
         start, end = date.fromisoformat(start_text), date.fromisoformat(end_text)
         size = ads_service.CAMPAIGN_PAGE_SIZE
         offset = int(offset_text) if offset_text.isascii() and offset_text.isdecimal() and len(offset_text) <= 9 else -1
-        if (view not in {"shop", "campaigns"} or offset < 0 or offset % size
+        if (view not in {"shop", "campaigns", "gms"} or offset < 0 or offset % size
                 or start.isoformat() != start_text or end.isoformat() != end_text
                 or not earliest <= start < end <= today or end > ads_service.shift_months(start, 1)):
             raise ValueError
