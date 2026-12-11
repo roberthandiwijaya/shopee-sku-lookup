@@ -4,12 +4,12 @@
 {% block head %}
 <style>
     .ads { --surface: #fff; --tint: #f8fafc; --line: #cbd5e1; --ink: #0f172a; --muted: #475569;
-           --accent: #9a3412; --focus: #1d4ed8; color: var(--ink); }
+           --accent: #9a3412; --focus: #1d4ed8; --chart-line: #257de0; color: var(--ink); }
     .dark .ads { --surface: #0f172a; --tint: #1e293b; --line: #475569; --ink: #f1f5f9; --muted: #cbd5e1;
-                 --accent: #fdba74; --focus: #93c5fd; }
+                 --accent: #fdba74; --focus: #93c5fd; --chart-line: #338ced; }
     .ads :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
     .ads-muted { color: var(--muted); }
-    .ads-panel { min-width: 0; border: 1px solid var(--line); border-radius: .75rem; background: var(--surface); }
+    .report-panel { min-width: 0; border: 1px solid var(--line); border-radius: .75rem; background: var(--surface); }
     .ads-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 1rem; align-items: end; }
     .ads-filters select, .ads-filters input[type=date] { display: block; width: 100%; min-width: 0; margin-top: .25rem;
         min-height: 44px; padding: .5rem .65rem; border: 1px solid var(--muted); border-radius: .375rem; background: var(--surface); color: inherit; }
@@ -29,16 +29,18 @@
     .ads-campaign summary { padding: .875rem 1rem; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
     .ads-campaign[open] summary { border-bottom: 1px solid var(--line); }
     .ads-campaign li { overflow-wrap: anywhere; }
+    #cpc-trend[hidden] { display: none; }
+    #cpc-plot { height: 280px; overflow: hidden; }
     @media (prefers-reduced-motion: reduce) { body { transition: none !important; } }
 </style>
 {% endblock %}
 
-{% macro metrics_table(rows, caption, roas_key, gms=false, products=none) %}
+{% macro metrics_table(rows, caption, roas_key, gms=false, products=none, region_id=none) %}
 {% set columns = [('impression', 'Impresi'), ('clicks', 'Klik'), ('expense', 'Biaya'), ('broad_order', 'Konversi dari iklan')] %}
 {% if gms %}{% set columns = columns + [('broad_order_amount', 'Produk terjual')] %}{% endif %}
 {% set columns = columns + [('broad_gmv', 'GMV'), (roas_key, 'ROAS')] %}
 {% if rows %}
-<div class="ads-scroll" tabindex="0" role="region" aria-label="{{ caption }}" aria-describedby="ads-table-help">
+<div{% if region_id %} id="{{ region_id }}"{% endif %} class="ads-scroll" tabindex="0" role="region" aria-label="{{ caption }}" aria-describedby="ads-table-help">
     <table class="ads-table text-sm">
         <caption>{{ caption }}</caption>
         <thead>
@@ -66,7 +68,7 @@
                 {% endif %}
                 {% set metrics = row.report if products is not none else row %}
                 {% for key, label in columns %}
-                <td class="ads-number">{% if metrics.get(key) is not none %}{{ metrics[key] }}{% else %}<span class="ads-muted" aria-hidden="true">—</span><span class="sr-only">Tidak tersedia</span>{% endif %}</td>
+                <td class="ads-number"{% if region_id %} data-metric="{{ key }}"{% endif %}>{% if metrics.get(key) is not none %}{{ metrics[key] }}{% else %}<span class="ads-muted" aria-hidden="true">—</span><span class="sr-only">Tidak tersedia</span>{% endif %}</td>
                 {% endfor %}
             </tr>
             {% endfor %}
@@ -87,7 +89,7 @@
     <p class="ads-muted mb-1 text-xs font-semibold uppercase tracking-wider" lang="en">Shopee Ads</p>
     <h1 class="text-3xl font-bold tracking-tight">Laporan Iklan Shopee</h1>
 </header>
-<form action="/ads" method="get" class="ads-panel p-4" aria-labelledby="ads-filter-title" aria-describedby="ads-date-help">
+<form action="/ads" method="get" class="report-panel p-4" aria-labelledby="ads-filter-title" aria-describedby="ads-date-help">
     <h2 id="ads-filter-title" class="mb-3 font-semibold">Filter laporan</h2>
     <div class="ads-filters text-sm">
         <label class="font-medium">Jenis laporan
@@ -114,7 +116,7 @@
 </form>
 
 {% if error %}
-    <div role="alert" class="ads-panel border-l-4 p-4 text-sm">
+    <div role="alert" class="report-panel border-l-4 p-4 text-sm">
         <p class="font-semibold">Laporan tidak dapat ditampilkan</p>
         <p class="ads-muted mt-1">{{ error }}</p>
     </div>
@@ -126,23 +128,96 @@
         <p class="ads-muted text-sm">Biaya dan GMV memakai mata uang toko. Konversi, GMV, dan ROAS memakai atribusi iklan seluruh toko (broad).</p>
     </div>
     {% if report.warning %}
-    <p role="status" class="ads-panel border-l-4 p-3 text-sm"><strong>Data sebagian:</strong> Sebagian data Shopee mungkin tidak lengkap.</p>
+    <p role="status" class="report-panel border-l-4 p-3 text-sm"><strong>Data sebagian:</strong> Sebagian data Shopee mungkin tidak lengkap.</p>
     {% endif %}
     {% if view == 'shop' %}
-    <div class="ads-panel">{{ metrics_table(report.metrics, 'Performa harian CPC seluruh toko', 'broad_roas') }}</div>
+    {% if report.metrics %}
+    <section id="cpc-trend" hidden class="report-panel p-4" aria-labelledby="cpc-trend-title"
+             data-start="{{ start }}" data-end="{{ end }}">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <h3 id="cpc-trend-title" class="font-semibold">Tren harian CPC</h3>
+            <label class="text-sm">Metrik
+                <select id="cpc-metric" class="ml-1 min-h-11 rounded border border-slate-400 bg-white px-2 dark:bg-slate-900">
+                    <option value="expense">Biaya</option>
+                    <option value="broad_gmv">GMV</option>
+                    <option value="impression">Impresi</option>
+                    <option value="clicks">Klik</option>
+                    <option value="broad_order">Konversi dari iklan</option>
+                    <option value="broad_roas">ROAS</option>
+                </select>
+            </label>
+        </div>
+        <div id="cpc-plot" aria-hidden="true"></div>
+        <p id="cpc-chart-status" class="ads-muted text-sm" role="status"></p>
+        <a class="ads-action text-sm underline" href="#cpc-daily-table">Lihat tabel data harian</a>
+    </section>
+    {% endif %}
+    <div class="report-panel">{{ metrics_table(report.metrics, 'Performa harian CPC seluruh toko', 'broad_roas', region_id='cpc-daily-table') }}</div>
+    {% if report.metrics %}
+    <script defer src="https://cdn.jsdelivr.net/npm/plotly.js-basic-dist-min@3.3.1/plotly-basic.min.js" integrity="sha384-aNO33+QH/INNJhFCEBEGo4s9SM9BwcOQTDKgtWkzN16EcdBCIN0zc8NhXixdlsTQ" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        if (!window.Plotly) return; // ponytail: the table works offline; vendor Plotly if the chart must too.
+        const panel = document.querySelector('#cpc-trend');
+        const plot = document.querySelector('#cpc-plot');
+        const metric = document.querySelector('#cpc-metric');
+        const status = document.querySelector('#cpc-chart-status');
+        const rows = new Map();
+        for (const row of document.querySelectorAll('#cpc-daily-table tbody tr')) {
+            const parts = /^(\d{2})-(\d{2})-(\d{4})$/.exec(row.cells[0].textContent.trim());
+            if (parts) rows.set(`${parts[3]}-${parts[2]}-${parts[1]}`, row);
+        }
+        const days = [];
+        for (let day = Date.parse(panel.dataset.start), end = Date.parse(panel.dataset.end);
+             day <= end; day += 86_400_000) days.push(new Date(day).toISOString().slice(0, 10));
+        async function redraw() {
+            const label = metric.selectedOptions[0].textContent;
+            const values = days.map(date => {
+                const value = rows.get(date)?.querySelector(`[data-metric="${metric.value}"]`)?.textContent.trim();
+                return value && Number.isFinite(Number(value)) ? Number(value) : null;
+            });
+            panel.hidden = false;
+            plot.hidden = values.every(value => value === null);
+            status.textContent = plot.hidden ? `${label}: tidak ada data untuk periode ini.` : '';
+            if (plot.hidden) return;
+            const style = getComputedStyle(panel);
+            const color = key => style.getPropertyValue(key).trim();
+            try {
+                await Plotly.react(plot, [{x: days, y: values, type: 'scatter',
+                    mode: 'lines+markers', connectgaps: false, line: {color: color('--chart-line'), width: 2},
+                    marker: {size: 8}, hovertemplate: '%{y:,.4~f}<extra></extra>'}], {
+                    height: 280, margin: {l: 10, r: 14, t: 12, b: 40}, showlegend: false,
+                    paper_bgcolor: color('--surface'), plot_bgcolor: color('--surface'),
+                    font: {color: color('--ink')}, hoverlabel: {bgcolor: color('--surface'), font: {color: color('--ink')}},
+                    hovermode: 'x unified', xaxis: {type: 'date', tickformat: '%d/%m', hoverformat: '%d/%m/%Y',
+                        tick0: days[0], dtick: 86_400_000 * Math.max(1, Math.ceil(days.length / 5)),
+                        showspikes: true, spikemode: 'across', spikesnap: 'cursor', showgrid: false, fixedrange: true},
+                    yaxis: {automargin: true, gridcolor: color('--line'), rangemode: 'tozero', fixedrange: true},
+                }, {responsive: true, displayModeBar: false});
+            } catch {
+                plot.hidden = true;
+                status.textContent = 'Grafik tidak dapat ditampilkan. Gunakan tabel data harian.';
+            }
+        }
+        metric.addEventListener('change', redraw);
+        new MutationObserver(redraw).observe(document.documentElement, {attributes: true, attributeFilter: ['class']});
+        redraw();
+    });
+    </script>
+    {% endif %}
     {% elif view == 'gms' %}
         {% if report.campaign_id is not none %}
-        <div class="ads-panel">{{ metrics_table([report.summary] if report.summary else [], 'Ringkasan periode GMS #' ~ report.campaign_id, 'broad_roi', gms=true) }}</div>
+        <div class="report-panel">{{ metrics_table([report.summary] if report.summary else [], 'Ringkasan periode GMS #' ~ report.campaign_id, 'broad_roi', gms=true) }}</div>
         <p class="ads-muted text-sm">Hanya produk dengan data performa yang ditampilkan. Stok adalah angka terakhir di katalog, bukan stok historis. Waktu sinkronisasi berlaku untuk listing, bukan khusus angka stok.</p>
-        <div class="ads-panel">{{ metrics_table(report['items'], 'Performa per produk dan stok', 'broad_roi', gms=true, products=report.products) }}</div>
+        <div class="report-panel">{{ metrics_table(report['items'], 'Performa per produk dan stok', 'broad_roi', gms=true, products=report.products) }}</div>
         {% else %}
-        <p class="ads-panel p-4 text-sm">Shopee tidak mengembalikan campaign GMS untuk periode ini. Coba pilih periode lain.</p>
+        <p class="report-panel p-4 text-sm">Shopee tidak mengembalikan campaign GMS untuk periode ini. Coba pilih periode lain.</p>
         {% endif %}
     {% else %}
     <p class="ads-muted text-sm">Buka detail campaign untuk melihat produk dan performanya. Stok dan tautan produk memakai data terbaru yang tersedia, bukan keadaan pada tanggal iklan.</p>
     <div class="space-y-3">
     {% for campaign in report.campaigns %}
-    <details class="ads-panel ads-campaign"{% if campaign.linked_items and campaign.linked_items | length > 1 %} open{% endif %}>
+    <details class="report-panel ads-campaign"{% if campaign.linked_items and campaign.linked_items | length > 1 %} open{% endif %}>
         <summary class="font-semibold">
             {{ campaign.name or 'Campaign' }} · #{{ campaign.id }}{% if campaign.status %} · <span class="ads-muted" lang="en">{{ campaign.status }}</span>{% endif %}{% if campaign.linked_items is not none %} · {{ campaign.linked_items | length }} produk{% endif %}
         </summary>
@@ -172,14 +247,14 @@
         {% endif %}
     </details>
     {% else %}
-    <p class="ads-panel p-4 text-sm">Tidak ada campaign produk pada halaman ini.{% if not include_closed %} Untuk melihat campaign berstatus closed, aktifkan opsi di filter.{% endif %}</p>
+    <p class="report-panel p-4 text-sm">Tidak ada campaign produk pada halaman ini.{% if not include_closed %} Untuk melihat campaign berstatus closed, aktifkan opsi di filter.{% endif %}</p>
     {% endfor %}
     </div>
     {% endif %}
     {% if view != 'shop' and (previous_offset is not none or report.get('next_offset') is not none) %}
     <nav aria-label="Halaman laporan" class="flex flex-wrap gap-3 text-sm">
-        {% if previous_offset is not none %}<a class="ads-action ads-panel underline" rel="prev" href="/ads?view={{ view }}&amp;start={{ start }}&amp;end={{ end }}&amp;offset={{ previous_offset }}{% if view == 'campaigns' and include_closed %}&amp;include_closed=1{% endif %}">Halaman sebelumnya</a>{% endif %}
-        {% if report.get('next_offset') is not none %}<a class="ads-action ads-panel underline" rel="next" href="/ads?view={{ view }}&amp;start={{ start }}&amp;end={{ end }}&amp;offset={{ report.next_offset }}{% if view == 'campaigns' and include_closed %}&amp;include_closed=1{% endif %}">Halaman berikutnya</a>{% endif %}
+        {% if previous_offset is not none %}<a class="ads-action report-panel underline" rel="prev" href="/ads?view={{ view }}&amp;start={{ start }}&amp;end={{ end }}&amp;offset={{ previous_offset }}{% if view == 'campaigns' and include_closed %}&amp;include_closed=1{% endif %}">Halaman sebelumnya</a>{% endif %}
+        {% if report.get('next_offset') is not none %}<a class="ads-action report-panel underline" rel="next" href="/ads?view={{ view }}&amp;start={{ start }}&amp;end={{ end }}&amp;offset={{ report.next_offset }}{% if view == 'campaigns' and include_closed %}&amp;include_closed=1{% endif %}">Halaman berikutnya</a>{% endif %}
     </nav>
     {% endif %}
 {% endif %}
