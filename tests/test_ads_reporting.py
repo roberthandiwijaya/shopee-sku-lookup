@@ -57,6 +57,9 @@ async def test_shop_report_at_six_month_boundary(logged_in_client, ads_dependenc
     assert response.status_code == 200
     assert response.headers["Cache-Control"] == "private, no-store"
     assert "09-06-2026" in response.text and "126.25" in response.text and "4.25" in response.text
+    assert 'id="cpc-trend" hidden' in response.text and 'id="cpc-daily-table"' in response.text
+    assert 'plotly.js-basic-dist-min@' in response.text
+    assert 'ads-panel' not in response.text  # EasyList hides this class.
     token.assert_awaited_once_with(1)
     upstream.assert_awaited_once_with(
         "/api/v2/ads/get_all_cpc_ads_daily_performance", "test-token", 1,
