@@ -111,6 +111,14 @@ async def test_gms_report_with_current_stock(logged_in_client, ads_dependencies,
         assert 'aria-label="Performa per produk dan stok" aria-describedby="ads-table-help"' in response.text
         assert '<th scope="row" class="ads-product' in response.text
         assert 'rel="next"' in response.text
+        assert response.text.count('plotly.js-basic-dist-min@') == 1
+        assert 'id="gms-products" hidden' in response.text
+        assert 'href="#gms-products-table"' in response.text
+        assert 'data-item-id="1001"' in response.text
+        assert 'value="broad_order_amount"' in response.text
+        assert 'data-metric="broad_roi"' in response.text
+    else:
+        assert 'plotly.js-basic-dist-min@' not in response.text
 
 
 @pytest.mark.parametrize("query", [
@@ -198,7 +206,9 @@ async def test_campaign_report_recovers_from_rejected_performance_ids(
         assert "SPREI Aurora" in response.text and "12 pcs" in response.text
         assert "Performa harian tidak tersedia untuk campaign ini." in response.text
         assert "Sebagian data Shopee mungkin tidak lengkap." in response.text
+    assert 'id="campaign-9"' not in response.text
     if rejection == "9":
+        assert 'id="campaign-7" hidden' in response.text
         assert "52.25" in response.text
         assert upstream.await_args.kwargs["params"]["campaign_id_list"] == "7"
 
@@ -237,6 +247,10 @@ async def test_campaign_report_keeps_product_stock_and_metrics_separate(
         assert text in response.text
     group = response.text.split('<details', 1)[1].split('</details>', 1)[0]
     assert "3 produk" in group and '" open>' in group
+    assert 'id="campaign-7" hidden' in group and 'href="#campaign-7-table"' in group
+    assert 'data-metric="broad_roi"' in group and 'value="broad_roi"' in group
+    assert 'id="campaign-9"' not in response.text  # No daily metrics for this campaign.
+    assert response.text.count('plotly.js-basic-dist-min@') == 1
     assert "SPREI Aurora" in group and "BEDCOVER Aurora" in group and "Produk 1003" in group
     assert "Solo Product ZZ-9001" not in response.text and "99999" not in response.text
     assert upstream.await_args_list == [
