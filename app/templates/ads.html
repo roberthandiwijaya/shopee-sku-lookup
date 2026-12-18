@@ -29,17 +29,37 @@
     .ads-campaign summary { padding: .875rem 1rem; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
     .ads-campaign[open] summary { border-bottom: 1px solid var(--line); }
     .ads-campaign li { overflow-wrap: anywhere; }
-    #cpc-trend[hidden] { display: none; }
-    #cpc-plot { height: 280px; overflow: hidden; }
+    .report-chart[hidden] { display: none; }
+    .report-plot { min-height: 180px; overflow: hidden; }
     @media (prefers-reduced-motion: reduce) { body { transition: none !important; } }
 </style>
 {% endblock %}
 
-{% macro metrics_table(rows, caption, roas_key, gms=false, products=none, region_id=none) %}
+{% macro metrics_table(rows, caption, roas_key, gms=false, products=none, chart_id=none) %}
 {% set columns = [('impression', 'Impresi'), ('clicks', 'Klik'), ('expense', 'Biaya'), ('broad_order', 'Konversi dari iklan')] %}
 {% if gms %}{% set columns = columns + [('broad_order_amount', 'Produk terjual')] %}{% endif %}
 {% set columns = columns + [('broad_gmv', 'GMV'), (roas_key, 'ROAS')] %}
 {% if rows %}
+{% if chart_id %}
+{% set region_id = 'cpc-daily-table' if chart_id == 'cpc-trend' else chart_id ~ '-table' %}
+<section id="{{ chart_id }}" hidden class="report-chart p-4" aria-labelledby="{{ chart_id }}-title">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <h3 id="{{ chart_id }}-title" class="font-semibold">
+            {{ 'Perbandingan produk GMS di halaman ini' if gms else 'Tren harian CPC' if chart_id == 'cpc-trend' else caption }}
+        </h3>
+        <label class="text-sm">Metrik
+            <select class="ml-1 min-h-11 rounded border border-slate-400 bg-white px-2 dark:bg-slate-900">
+                {% for key, label in columns %}
+                <option value="{{ key }}"{% if key == 'expense' %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+    </div>
+    <div class="report-plot" aria-hidden="true"></div>
+    <p class="ads-muted text-sm" role="status"></p>
+    <a class="ads-action text-sm underline" href="#{{ region_id }}">{{ 'Lihat tabel produk' if gms else 'Lihat tabel data harian' }}</a>
+</section>
+{% endif %}
 <div{% if region_id %} id="{{ region_id }}"{% endif %} class="ads-scroll" tabindex="0" role="region" aria-label="{{ caption }}" aria-describedby="ads-table-help">
     <table class="ads-table text-sm">
         <caption>{{ caption }}</caption>
@@ -52,11 +72,11 @@
         </thead>
         <tbody>
             {% for row in rows %}
-            <tr>
+            <tr{% if products is not none %} data-item-id="{{ row.item_id }}"{% endif %}>
                 {% if products is not none %}
                 {% set product = products.get(row.item_id) %}
                 <th scope="row" class="ads-product text-left font-semibold">
-                    {{ product.item_name if product else 'Produk ' ~ row.item_id }}
+                    <span>{{ product.item_name if product else 'Produk ' ~ row.item_id }}</span>
                     {% if product %}<small class="ads-muted block font-normal">#{{ row.item_id }}</small>{% endif %}
                 </th>
                 <td class="ads-stock">
@@ -130,86 +150,97 @@
     {% if report.warning %}
     <p role="status" class="report-panel border-l-4 p-3 text-sm"><strong>Data sebagian:</strong> Sebagian data Shopee mungkin tidak lengkap.</p>
     {% endif %}
-    {% if view == 'shop' %}
-    {% if report.metrics %}
-    <section id="cpc-trend" hidden class="report-panel p-4" aria-labelledby="cpc-trend-title"
-             data-start="{{ start }}" data-end="{{ end }}">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-            <h3 id="cpc-trend-title" class="font-semibold">Tren harian CPC</h3>
-            <label class="text-sm">Metrik
-                <select id="cpc-metric" class="ml-1 min-h-11 rounded border border-slate-400 bg-white px-2 dark:bg-slate-900">
-                    <option value="expense">Biaya</option>
-                    <option value="broad_gmv">GMV</option>
-                    <option value="impression">Impresi</option>
-                    <option value="clicks">Klik</option>
-                    <option value="broad_order">Konversi dari iklan</option>
-                    <option value="broad_roas">ROAS</option>
-                </select>
-            </label>
-        </div>
-        <div id="cpc-plot" aria-hidden="true"></div>
-        <p id="cpc-chart-status" class="ads-muted text-sm" role="status"></p>
-        <a class="ads-action text-sm underline" href="#cpc-daily-table">Lihat tabel data harian</a>
-    </section>
-    {% endif %}
-    <div class="report-panel">{{ metrics_table(report.metrics, 'Performa harian CPC seluruh toko', 'broad_roas', region_id='cpc-daily-table') }}</div>
-    {% if report.metrics %}
+    {% if (view == 'shop' and report.metrics) or (view == 'gms' and report.get('items')) or
+          (view == 'campaigns' and report.campaigns | selectattr('metrics') | list) %}
     <script defer src="https://cdn.jsdelivr.net/npm/plotly.js-basic-dist-min@3.3.1/plotly-basic.min.js" integrity="sha384-aNO33+QH/INNJhFCEBEGo4s9SM9BwcOQTDKgtWkzN16EcdBCIN0zc8NhXixdlsTQ" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
     <script>
     document.addEventListener('DOMContentLoaded', () => {
         if (!window.Plotly) return; // ponytail: the table works offline; vendor Plotly if the chart must too.
-        const panel = document.querySelector('#cpc-trend');
-        const plot = document.querySelector('#cpc-plot');
-        const metric = document.querySelector('#cpc-metric');
-        const status = document.querySelector('#cpc-chart-status');
-        const rows = new Map();
-        for (const row of document.querySelectorAll('#cpc-daily-table tbody tr')) {
-            const parts = /^(\d{2})-(\d{2})-(\d{4})$/.exec(row.cells[0].textContent.trim());
-            if (parts) rows.set(`${parts[3]}-${parts[2]}-${parts[1]}`, row);
-        }
         const days = [];
-        for (let day = Date.parse(panel.dataset.start), end = Date.parse(panel.dataset.end);
+        for (let day = Date.parse({{ start | string | tojson }}), end = Date.parse({{ end | string | tojson }});
              day <= end; day += 86_400_000) days.push(new Date(day).toISOString().slice(0, 10));
-        async function redraw() {
-            const label = metric.selectedOptions[0].textContent;
-            const values = days.map(date => {
-                const value = rows.get(date)?.querySelector(`[data-metric="${metric.value}"]`)?.textContent.trim();
-                return value && Number.isFinite(Number(value)) ? Number(value) : null;
-            });
+
+        function dailyTrace(rows, value) {
+            const byDate = new Map();
+            for (const row of rows) {
+                const parts = /^(\d{2})-(\d{2})-(\d{4})$/.exec(row.cells[0].textContent.trim());
+                if (parts) byDate.set(`${parts[3]}-${parts[2]}-${parts[1]}`, value(row));
+            }
+            return {x: days, y: days.map(date => byDate.get(date) ?? null), type: 'scatter',
+                mode: 'lines+markers', connectgaps: false, line: {width: 2},
+                marker: {size: 8}, hovertemplate: '%{y:,.4~f}<extra></extra>'};
+        }
+
+        function productTrace(rows, value) {
+            const ranked = rows.map(row => ({id: row.dataset.itemId, amount: value(row),
+                name: row.cells[0].querySelector('span').textContent.trim().replace(/[<>]/g, '')}))
+                .filter(item => item.amount !== null).sort((a, b) => b.amount - a.amount);
+            return {type: 'bar', orientation: 'h', x: ranked.map(item => item.amount),
+                y: ranked.map(item => '#' + item.id), customdata: ranked.map(item => item.name),
+                marker: {cornerradius: 4}, hovertemplate: '<b>%{x:,.4~f}</b><br>%{customdata}<br>%{y}<extra></extra>'};
+        }
+
+        async function redraw(panel) {
+            if (panel.closest('details:not([open])')) return;
+            const plot = panel.querySelector('.report-plot');
+            const metric = panel.querySelector('select');
+            const status = panel.querySelector('[role=status]');
+            const rows = [...panel.nextElementSibling.querySelectorAll('tbody tr')];
+            const value = row => {
+                const text = row.querySelector(`[data-metric="${metric.value}"]`)?.textContent.trim();
+                return text && Number.isFinite(Number(text)) ? Number(text) : null;
+            };
+            const products = panel.id === 'gms-products';
+            const trace = products ? productTrace(rows, value) : dailyTrace(rows, value);
             panel.hidden = false;
-            plot.hidden = values.every(value => value === null);
-            status.textContent = plot.hidden ? `${label}: tidak ada data untuk periode ini.` : '';
+            plot.hidden = products ? !trace.x.length : trace.y.every(y => y === null);
+            status.textContent = plot.hidden ? `${metric.selectedOptions[0].textContent}: tidak ada data.` : '';
             if (plot.hidden) return;
             const style = getComputedStyle(panel);
             const color = key => style.getPropertyValue(key).trim();
+            trace.marker.color = color('--chart-line');
+            if (!products) trace.line.color = color('--chart-line');
+            const numbers = {automargin: true, gridcolor: color('--line'), rangemode: 'tozero', fixedrange: true};
+            const dates = {type: 'date', tickformat: '%d/%m', hoverformat: '%d/%m/%Y',
+                tick0: days[0], dtick: 86_400_000 * Math.max(1, Math.ceil(days.length / 5)),
+                showspikes: true, spikemode: 'across', spikesnap: 'data', showgrid: false, fixedrange: true};
+            const categories = products && {type: 'category', autorange: 'reversed', fixedrange: true, automargin: true,
+                tickmode: 'array', tickvals: trace.y, ticktext: trace.customdata.map((name, i) =>
+                    `${name.length > 16 ? name.slice(0, 15) + '…' : name}<br>${trace.y[i]}`)};
+            // Keep the container height when Plotly clears layout dimensions on resize.
+            plot.style.height = `${products ? Math.max(180, trace.x.length * 42 + 56) : 280}px`;
             try {
-                await Plotly.react(plot, [{x: days, y: values, type: 'scatter',
-                    mode: 'lines+markers', connectgaps: false, line: {color: color('--chart-line'), width: 2},
-                    marker: {size: 8}, hovertemplate: '%{y:,.4~f}<extra></extra>'}], {
-                    height: 280, margin: {l: 10, r: 14, t: 12, b: 40}, showlegend: false,
+                await Plotly.react(plot, [trace], {
+                    autosize: true,
+                    margin: {l: 10, r: 14, t: 12, b: 40}, showlegend: false, bargap: 0.4,
                     paper_bgcolor: color('--surface'), plot_bgcolor: color('--surface'),
                     font: {color: color('--ink')}, hoverlabel: {bgcolor: color('--surface'), font: {color: color('--ink')}},
-                    hovermode: 'x unified', xaxis: {type: 'date', tickformat: '%d/%m', hoverformat: '%d/%m/%Y',
-                        tick0: days[0], dtick: 86_400_000 * Math.max(1, Math.ceil(days.length / 5)),
-                        showspikes: true, spikemode: 'across', spikesnap: 'cursor', showgrid: false, fixedrange: true},
-                    yaxis: {automargin: true, gridcolor: color('--line'), rangemode: 'tozero', fixedrange: true},
+                    hovermode: products ? 'closest' : 'x unified',
+                    xaxis: products ? numbers : dates, yaxis: products ? categories : numbers,
                 }, {responsive: true, displayModeBar: false});
             } catch {
                 plot.hidden = true;
-                status.textContent = 'Grafik tidak dapat ditampilkan. Gunakan tabel data harian.';
+                status.textContent = 'Grafik tidak dapat ditampilkan. Gunakan tabel di bawah.';
             }
         }
-        metric.addEventListener('change', redraw);
-        new MutationObserver(redraw).observe(document.documentElement, {attributes: true, attributeFilter: ['class']});
-        redraw();
+        const panels = document.querySelectorAll('.report-chart');
+        for (const panel of panels) {
+            panel.querySelector('select').addEventListener('change', () => redraw(panel));
+            panel.closest('details')?.addEventListener('toggle', () => redraw(panel));
+            redraw(panel);
+        }
+        new MutationObserver(() => panels.forEach(redraw)).observe(document.documentElement,
+            {attributes: true, attributeFilter: ['class']});
     });
     </script>
     {% endif %}
+    {% if view == 'shop' %}
+    <div class="report-panel">{{ metrics_table(report.metrics, 'Performa harian CPC seluruh toko', 'broad_roas', chart_id='cpc-trend') }}</div>
     {% elif view == 'gms' %}
         {% if report.campaign_id is not none %}
         <div class="report-panel">{{ metrics_table([report.summary] if report.summary else [], 'Ringkasan periode GMS #' ~ report.campaign_id, 'broad_roi', gms=true) }}</div>
         <p class="ads-muted text-sm">Hanya produk dengan data performa yang ditampilkan. Stok adalah angka terakhir di katalog, bukan stok historis. Waktu sinkronisasi berlaku untuk listing, bukan khusus angka stok.</p>
-        <div class="report-panel">{{ metrics_table(report['items'], 'Performa per produk dan stok', 'broad_roi', gms=true, products=report.products) }}</div>
+        <div class="report-panel">{{ metrics_table(report['items'], 'Performa per produk dan stok', 'broad_roi', gms=true, products=report.products, chart_id='gms-products') }}</div>
         {% else %}
         <p class="report-panel p-4 text-sm">Shopee tidak mengembalikan campaign GMS untuk periode ini. Coba pilih periode lain.</p>
         {% endif %}
@@ -243,7 +274,7 @@
         {% if campaign.performance_unavailable %}
         <p class="ads-muted px-4 pb-4 text-sm">Performa harian tidak tersedia untuk campaign ini.</p>
         {% else %}
-        {{ metrics_table(campaign.metrics, 'Performa harian campaign #' ~ campaign.id, 'broad_roi') }}
+        {{ metrics_table(campaign.metrics, 'Performa harian campaign #' ~ campaign.id, 'broad_roi', chart_id='campaign-' ~ campaign.id) }}
         {% endif %}
     </details>
     {% else %}
